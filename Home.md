@@ -1,28 +1,138 @@
-# Deployment Guide
-## Requirements
-Let's assume there are two Ethereum-like networks: 
-* N1: High-cost network (e.g. Ethereum mainnet)
-* N2: Low-cost network (e.g. Kovan testnet, or any other Parity PoA network)
+# deployment guide
 
-N2 authorities need to run their Validator nodes on machines that are capable of running two instances of the Parity Ethereum client at the same time.
+this guide assumes that you are one of the authorities of
+a PoA chain `foreign` and want to use the bridge to connect
+`foreign` to another chain `home`.
+this will create an ERC20 token on `foreign` that is backed by
+ether on `home`.
 
-## Steps
+since all bridge authorities use the same contracts on `foreign` and `home`
+one authority has to go ahead and deploy them.
 
-1. Create Bridge configuration file: Documentation is available in README.md - example configuration file can be found in examples/config.toml
-2. All N2 authorities need to have the following fields specified in their configuration file. (?)
-3. An Authority account used to relay messages between two networks should be permanently unlocked for IPC access. (How?)
-4. There needs to be a leading authority (one of N2 authorities) that runs the very first instance of the Bridge:
-	- run `bridge --config <config> --database <database>` \\ making sure that config path leads to the configuration file, and database path leads is empty
-	- after you run it for the first time, database file should be created
-	- database file may look like this
-		```
-		home_contract_address = "0x49edf201c1e139282643d5e7c6fb0c7219ad1db7"
-		foreign_contract_address = "0x49edf201c1e139282643d5e7c6fb0c7219ad1db8"
-		home_deploy = 100
-		foreign_deploy = 101
-		checked_deposit_relay = 120
-		checked_withdraw_relay = 121
-		checked_withdraw_confirm = 121
-		```
-	- copy it
-6. When other authorities start Bridge software, they should run it with both `config` and `database` options set. Database options should point to the copied database file created by the leading authority. Note: It does not matter how much time is spent between steps 5 and 6.
+let's call this the **deploying authority**.
+
+if the process is done correctly the other non-deploying authorities don't have to trust
+the deploying authority.
+
+upfront you must know the addresses of all authorities (`authorities`)
+es well as the number of `required_signatures`
+
+## initial deployment steps for any authority (deploying and non-deploying)
+
+given you are authority with `authority_address`.
+
+[build and install the bridge](README.md#build)
+
+install parity.
+we tested it with [parity 1.8.10](https://github.com/paritytech/parity/releases/tag/v1.8.10)
+though it should work with the latest stable release.
+
+start a parity node that connects to `home` chain, has `authority_address` unlocked
+and ipc enabled at `home.ipc`. TODO add instructions. please refer to
+the parity documentation for now.
+
+start a parity node that connects to `foreign` chain, has `authority_address` unlocked
+and ipc enabled at `foreign.ipc`. TODO add instructions. please refer to
+the parity documentation for now.
+
+### configure the bridge
+
+copy [integration-tests/bridge_config.toml](integration-tests/bridge_config.toml)
+to a local `bridge_config.toml`.
+
+within `bridge_config.toml` resolve/fill-in all the `ACTION REQUIRED`s.
+
+for help refer to the comments, [the config option documentation](README.md#configuration).
+or [![Join the chat at https://gitter.im/paritytech/parity-bridge](https://badges.gitter.im/paritytech/parity-bridge.svg)](https://gitter.im/paritytech/parity-bridge?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
+
+[if you're the **leading** authority continue here](#further-deployment-steps-for-leading-authority)
+
+[if you're a non-leading authority continue here](#further-deployment-steps-for-non-leading-authorities)
+
+## further deployment steps for leading authority
+
+start the bridge by executing:
+
+```
+env RUST_LOG=info bridge --config bridge_config.toml --database bridge.db
+```
+
+it should eventually print something like this:
+
+```
+INFO:bridge: Deployed new bridge contracts
+INFO:bridge:
+home_contract_address = "0xebd3944af37ccc6b67ff61239ac4fef229c8f69f"
+foreign_contract_address = "0xebd3944af37ccc6b67ff61239ac4fef229c8f69f"
+home_deploy = 1
+foreign_deploy = 1
+checked_deposit_relay = 1
+checked_withdraw_relay = 1
+checked_withdraw_confirm = 1
+```
+
+**congratulations! the bridge has successfully deployed its contracts on both chains**
+
+`bridge.db` should now look similar to this:
+
+```
+home_contract_address = "0xebd3944af37ccc6b67ff61239ac4fef229c8f69f"
+foreign_contract_address = "0xebd3944af37ccc6b67ff61239ac4fef229c8f69f"
+home_deploy = 1
+foreign_deploy = 1
+checked_deposit_relay = 3
+checked_withdraw_relay = 4
+checked_withdraw_confirm = 4
+```
+
+(verify the contracts deployed to `home_contract_address` and
+`foreign_contract_address` using
+https://etherscan.io/verifyContract so the other authorities
+can verify that you did an honest deploy without having to trust you.)
+
+give the `bridge.db` file to the other authorities.
+for example by posting it as a gist.
+the database file doesn't contain any sensitive information.
+
+ask the other authorities to follow **this guide you're reading**.
+
+ensure the process keeps running. else the bridge won't function.
+(outside the scope of this guide, your devops team knows what to do).
+
+## further deployment steps for non-leading authorities
+
+you MUST receive a `bridge.db` from the leading authority.
+
+it should look similar to this:
+
+```
+home_contract_address = "0xebd3944af37ccc6b67ff61239ac4fef229c8f69f"
+foreign_contract_address = "0xebd3944af37ccc6b67ff61239ac4fef229c8f69f"
+home_deploy = 1
+foreign_deploy = 1
+checked_deposit_relay = 3
+checked_withdraw_relay = 4
+checked_withdraw_confirm = 4
+```
+
+(check that the contracts deployed to
+`home_contract_address` and `foreign_contract_address` are
+verified on https://etherscan.io and that the source code matches
+the code in the repo.)
+
+start the bridge by executing:
+
+```
+env RUST_LOG=info bridge --config bridge_config.toml --database bridge.db
+```
+
+it should eventually print this line:
+
+```
+INFO:bridge: Starting listening to events
+```
+
+**congratulations! the bridge has successfully started and joined the other authorities**
+
+ensure the process keeps running. else the bridge won't function.
+(outside the scope of this guide, your devops team knows what to do).
